@@ -1,11 +1,485 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Hello World</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<style>body{margin:0}</style>
 </head>
 <body>
-  <h1>Hello, World!</h1>
+<title>Lantern Drift</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+  /* Layout: full-bleed WebGL dusk scene, HUD floats over it; single deliberate night look */
+  :root {
+    --night: #0b1020;
+    --ink: #f4efe6;
+    --ember: #ffb35c;
+    --ember-deep: #e2692b;
+    --frost: #8fd6e8;
+    --muted: #9aa3bd;
+    --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; }
+  [hidden] { display: none !important; }
+  body {
+    background: var(--night);
+    color: var(--ink);
+    overflow: hidden;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    font-family: var(--display);
+  }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; width: 100%; height: 100%; }
+
+  .hud {
+    position: fixed; inset: 0 0 auto 0;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    padding-top: calc(env(safe-area-inset-top, 0px) + 18px);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    pointer-events: none;
+  }
+  .score {
+    font-family: var(--display); font-weight: 800;
+    font-size: clamp(44px, 9vw, 72px); line-height: 1;
+    color: var(--ink);
+    text-shadow: 0 0 24px rgba(255, 179, 92, .45);
+    font-variant-numeric: tabular-nums;
+  }
+  .best {
+    font-family: var(--mono); font-size: 12px; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--muted); text-align: right;
+    padding-top: 8px;
+  }
+  .best b { color: var(--frost); font-weight: 500; display: block; font-size: 20px; letter-spacing: .04em; }
+
+  .panel {
+    position: fixed; inset: 0;
+    display: grid; place-items: center;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    pointer-events: none;
+    text-align: center;
+  }
+  .card { display: grid; gap: 14px; justify-items: center; max-width: 28rem; }
+  .eyebrow {
+    font-family: var(--mono); font-size: 12px; letter-spacing: .22em;
+    text-transform: uppercase; color: var(--frost);
+  }
+  h1 {
+    margin: 0; font-weight: 800; letter-spacing: -.02em;
+    font-size: clamp(44px, 11vw, 96px); line-height: .9;
+    text-wrap: balance;
+    background: linear-gradient(180deg, var(--ink) 30%, var(--ember) 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .lede { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.5; max-width: 34ch; }
+  .prompt {
+    margin-top: 6px;
+    font-family: var(--mono); font-size: 13px; letter-spacing: .16em; text-transform: uppercase;
+    color: var(--night); background: var(--ember);
+    padding: 10px 18px; border-radius: 999px;
+    box-shadow: 0 0 32px rgba(255, 179, 92, .5);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  .final { font-family: var(--display); font-weight: 800; font-size: 64px; line-height: 1; font-variant-numeric: tabular-nums; }
+  .final small { display: block; font-family: var(--mono); font-weight: 500; font-size: 12px; letter-spacing: .18em; color: var(--muted); text-transform: uppercase; margin-top: 6px; }
+  @keyframes pulse { 50% { transform: scale(1.05); box-shadow: 0 0 48px rgba(255, 179, 92, .7); } }
+  @media (prefers-reduced-motion: reduce) { .prompt { animation: none; } }
+</style>
+
+<div id="stage" aria-label="Game canvas"></div>
+
+<div class="hud">
+  <div class="score" id="score" aria-live="polite">0</div>
+  <div class="best">Best<b id="best">0</b></div>
+</div>
+
+<div class="panel" id="startPanel">
+  <div class="card">
+    <div class="eyebrow">Basalt Canyon · Night run</div>
+    <h1>Lantern Drift</h1>
+    <p class="lede">Keep your paper lantern aloft through the gaps between the basalt columns. Each lift spends a little flame.</p>
+    <div class="prompt">Tap · Click · Space to rise</div>
+  </div>
+</div>
+
+<div class="panel" id="overPanel" hidden>
+  <div class="card">
+    <div class="eyebrow" id="overNote">The flame went out</div>
+    <div class="final"><span id="finalScore">0</span><small>columns cleared</small></div>
+    <div class="prompt">Tap to relight</div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  // ---------- tuning (world units on the play plane z = 0) ----------
+  var GRAVITY = -21, LIFT = 7.4, MAX_FALL = -11;
+  var SPEED_START = 3.3, SPEED_MAX = 5.2;
+  var SPACING = 4.4, COL_R = 0.68, GAP_START = 3.4, GAP_MIN = 2.6;
+  var LANTERN_R = 0.36, FLOOR_Y = -4.6, CEIL_Y = 5.0, LANTERN_X = -1.6;
+  var HALF_H = 5.4;
+
+  var scoreEl = document.getElementById("score");
+  var bestEl = document.getElementById("best");
+  var startPanel = document.getElementById("startPanel");
+  var overPanel = document.getElementById("overPanel");
+  var finalScoreEl = document.getElementById("finalScore");
+  var overNote = document.getElementById("overNote");
+
+  var best = 0;
+  try { best = parseInt(localStorage.getItem("lantern-drift-best") || "0", 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+
+  // ---------- renderer / scene ----------
+  var stage = document.getElementById("stage");
+  var renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  stage.appendChild(renderer.domElement);
+
+  var scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x141a33, 14, 46);
+
+  var camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+  var CAM_Z = HALF_H / Math.tan(THREE.MathUtils.degToRad(22.5));
+  camera.position.set(0, 0.3, CAM_Z);
+  camera.lookAt(0, 0, 0);
+  var halfW = HALF_H;
+
+  // sky dome: vertical gradient
+  var sky = new THREE.Mesh(
+    new THREE.SphereGeometry(120, 32, 16),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { top: { value: new THREE.Color(0x070b1a) }, mid: { value: new THREE.Color(0x1c2550) }, low: { value: new THREE.Color(0x6a3b52) } },
+      vertexShader: "varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
+      fragmentShader: "uniform vec3 top; uniform vec3 mid; uniform vec3 low; varying vec3 vP; void main(){ float h = vP.y; vec3 c = h > 0.05 ? mix(mid, top, smoothstep(0.05, 0.6, h)) : mix(low, mid, smoothstep(-0.15, 0.05, h)); gl_FragColor = vec4(c,1.0); }"
+    })
+  );
+  scene.add(sky);
+
+  // stars
+  (function () {
+    var n = 700, pos = new Float32Array(n * 3);
+    for (var i = 0; i < n; i++) {
+      var th = Math.random() * Math.PI * 2, ph = Math.random() * 0.45 * Math.PI;
+      pos[i * 3] = 100 * Math.cos(ph) * Math.cos(th);
+      pos[i * 3 + 1] = 100 * Math.sin(ph) + 6;
+      pos[i * 3 + 2] = -Math.abs(100 * Math.cos(ph) * Math.sin(th));
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xdfe6ff, size: 0.35, fog: false, transparent: true, opacity: 0.8 })));
+  })();
+
+  // moon
+  var moon = new THREE.Mesh(new THREE.CircleGeometry(4, 40), new THREE.MeshBasicMaterial({ color: 0xf6ead0, fog: false }));
+  moon.position.set(22, 22, -90);
+  scene.add(moon);
+
+  // lights
+  scene.add(new THREE.HemisphereLight(0x6f7fc0, 0x1a1020, 0.55));
+  var moonLight = new THREE.DirectionalLight(0xbfd4ff, 0.55);
+  moonLight.position.set(6, 10, 8);
+  scene.add(moonLight);
+
+  // glow texture (shared by halo + sparks)
+  function glowTexture() {
+    var c = document.createElement("canvas"); c.width = c.height = 128;
+    var x = c.getContext("2d"), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, "rgba(255,230,180,1)");
+    gr.addColorStop(0.25, "rgba(255,170,80,0.6)");
+    gr.addColorStop(1, "rgba(255,120,40,0)");
+    x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  }
+  var glowTex = glowTexture();
+
+  // distant ridges (parallax layers)
+  var ridges = [];
+  function makeRidge(z, color, height, count, speedK) {
+    var grp = new THREE.Group();
+    var mat = new THREE.MeshLambertMaterial({ color: color, flatShading: true });
+    var span = 140;
+    for (var i = 0; i < count; i++) {
+      var h = height * (0.5 + Math.random());
+      var m = new THREE.Mesh(new THREE.ConeGeometry(h * 0.9, h, 5), mat);
+      m.position.set(-span / 2 + (i / count) * span + Math.random() * 3, FLOOR_Y - 1 + h / 2, z + Math.random() * 4);
+      m.rotation.y = Math.random() * Math.PI;
+      grp.add(m);
+    }
+    grp.userData = { span: span, k: speedK };
+    scene.add(grp); ridges.push(grp);
+  }
+  makeRidge(-40, 0x1d2346, 16, 22, 0.08);
+  makeRidge(-22, 0x151a35, 10, 26, 0.2);
+
+  // ground: dark still water
+  var ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(400, 120),
+    new THREE.MeshStandardMaterial({ color: 0x0d1226, roughness: 0.25, metalness: 0.6 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = FLOOR_Y;
+  scene.add(ground);
+
+  // ---------- lantern ----------
+  var lantern = new THREE.Group();
+  var paperMat = new THREE.MeshStandardMaterial({ color: 0xffc27a, emissive: 0xff8a2a, emissiveIntensity: 1.1, roughness: 0.8 });
+  var body = new THREE.Mesh(new THREE.SphereGeometry(LANTERN_R, 24, 16), paperMat);
+  body.scale.set(1, 1.18, 1);
+  lantern.add(body);
+  var ribMat = new THREE.MeshStandardMaterial({ color: 0x5a2a14, roughness: 0.9 });
+  [-0.2, 0, 0.2].forEach(function (y) {
+    var r = Math.sqrt(Math.max(0.01, 1 - (y / (LANTERN_R * 1.18)) * (y / (LANTERN_R * 1.18)))) * LANTERN_R;
+    var rib = new THREE.Mesh(new THREE.TorusGeometry(r * 1.01, 0.012, 6, 32), ribMat);
+    rib.rotation.x = Math.PI / 2; rib.position.y = y; lantern.add(rib);
+  });
+  var capGeo = new THREE.CylinderGeometry(0.16, 0.18, 0.08, 16);
+  var capTop = new THREE.Mesh(capGeo, ribMat); capTop.position.y = LANTERN_R * 1.15; lantern.add(capTop);
+  var capBot = new THREE.Mesh(capGeo, ribMat); capBot.position.y = -LANTERN_R * 1.15; lantern.add(capBot);
+  var tassel = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.28, 8), new THREE.MeshStandardMaterial({ color: 0xc23b22 }));
+  tassel.position.y = -LANTERN_R * 1.15 - 0.18; tassel.rotation.x = Math.PI; lantern.add(tassel);
+
+  var halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffb35c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  halo.scale.set(3.2, 3.2, 1);
+  lantern.add(halo);
+  var lanternLight = new THREE.PointLight(0xff9a40, 2.2, 7, 1.6);
+  lantern.add(lanternLight);
+  lantern.position.set(LANTERN_X, 0, 0);
+  scene.add(lantern);
+
+  // ---------- sparks (trail) ----------
+  var SPARKS = 60, sparkPos = new Float32Array(SPARKS * 3), sparkLife = new Float32Array(SPARKS), sparkVel = [];
+  for (var s = 0; s < SPARKS; s++) { sparkVel.push(new THREE.Vector3()); sparkPos[s * 3 + 1] = -999; }
+  var sparkGeo = new THREE.BufferGeometry();
+  sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
+  var sparkPts = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ map: glowTex, color: 0xffc070, size: 0.32, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  scene.add(sparkPts);
+  var sparkIdx = 0;
+  function emitSpark(n, burst) {
+    for (var i = 0; i < n; i++) {
+      var k = sparkIdx++ % SPARKS;
+      sparkPos[k * 3] = lantern.position.x - 0.1;
+      sparkPos[k * 3 + 1] = lantern.position.y - LANTERN_R * 1.1;
+      sparkPos[k * 3 + 2] = 0;
+      sparkLife[k] = burst ? 1.2 : 0.7;
+      var sp = burst ? 4 : 1;
+      sparkVel[k].set(-SPEED_START * 0.6 + (Math.random() - 0.5) * sp, (Math.random() - (burst ? 0.3 : 0.8)) * sp, (Math.random() - 0.5) * sp);
+    }
+  }
+
+  // ---------- basalt columns ----------
+  var colGeo = new THREE.CylinderGeometry(COL_R, COL_R, 1, 6, 1);
+  colGeo.translate(0, 0.5, 0); // base at y=0, height 1 -> scale.y = height
+  var colMat = new THREE.MeshStandardMaterial({ color: 0x2b3150, roughness: 0.85, metalness: 0.1, flatShading: true });
+  var crystalMat = new THREE.MeshStandardMaterial({ color: 0x8fd6e8, emissive: 0x3aa9c9, emissiveIntensity: 0.9, roughness: 0.3, flatShading: true });
+  var crystalGeo = new THREE.OctahedronGeometry(0.22, 0);
+
+  var pairs = [];
+  function makePair() {
+    var g = new THREE.Group();
+    var bot = new THREE.Mesh(colGeo, colMat);
+    var top = new THREE.Mesh(colGeo, colMat);
+    top.rotation.z = Math.PI; // grows downward from its base
+    var cb = new THREE.Mesh(crystalGeo, crystalMat);
+    var ct = new THREE.Mesh(crystalGeo, crystalMat);
+    // a couple of stubby side columns for a cluster look
+    var sb = new THREE.Mesh(colGeo, colMat); sb.position.set(0.35, 0, -0.9); sb.scale.set(0.6, 1, 0.6);
+    var st = new THREE.Mesh(colGeo, colMat); st.position.set(-0.3, 0, -0.8); st.scale.set(0.55, 1, 0.55); st.rotation.z = Math.PI;
+    g.add(bot, top, cb, ct, sb, st);
+    g.userData = { bot: bot, top: top, cb: cb, ct: ct, sb: sb, st: st, gapY: 0, gap: GAP_START, scored: false };
+    scene.add(g);
+    return g;
+  }
+  function layoutPair(p, x, gap) {
+    var u = p.userData;
+    var margin = 1.1;
+    var lo = FLOOR_Y + margin + gap / 2, hi = HALF_H - margin - gap / 2;
+    u.gapY = lo + Math.random() * (hi - lo);
+    u.gap = gap; u.scored = false;
+    var bTop = u.gapY - gap / 2, tBot = u.gapY + gap / 2;
+    u.bot.position.y = FLOOR_Y - 0.5; u.bot.scale.y = bTop - (FLOOR_Y - 0.5);
+    u.top.position.y = CEIL_Y + 3; u.top.scale.y = (CEIL_Y + 3) - tBot;
+    u.sb.position.y = FLOOR_Y - 0.5; u.sb.scale.y = Math.max(0.3, (bTop - FLOOR_Y) * (0.4 + Math.random() * 0.4));
+    u.st.position.y = CEIL_Y + 3; u.st.scale.y = Math.max(0.3, (CEIL_Y + 3 - tBot) * (0.4 + Math.random() * 0.4));
+    u.cb.position.y = bTop + 0.12; u.ct.position.y = tBot - 0.12;
+    p.position.x = x;
+  }
+
+  // ---------- state ----------
+  var state = "ready", vy = 0, score = 0, speed = SPEED_START, t = 0, overAt = 0, shake = 0;
+  var bobBase = 0.4;
+
+  function sizePool() {
+    var needed = Math.ceil((halfW * 2 + 6) / SPACING) + 1;
+    while (pairs.length < needed) pairs.push(makePair());
+  }
+  function resetColumns() {
+    sizePool();
+    var startX = Math.max(halfW + 1.5, LANTERN_X + 6);
+    for (var i = 0; i < pairs.length; i++) layoutPair(pairs[i], startX + i * SPACING, GAP_START);
+  }
+  function currentGap() { return Math.max(GAP_MIN, GAP_START - score * 0.035); }
+
+  function resize() {
+    var w = window.innerWidth, h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    halfW = HALF_H * camera.aspect;
+    // keep lantern comfortably left on wide screens, centered-left on phones
+    LANTERN_X = Math.max(-halfW + 1.6, -Math.min(halfW * 0.45, 4));
+    lantern.position.x = LANTERN_X;
+    sizePool();
+  }
+  window.addEventListener("resize", resize);
+  resize();
+  resetColumns();
+
+  function startRun() {
+    state = "play"; score = 0; speed = SPEED_START; vy = LIFT;
+    scoreEl.textContent = "0";
+    startPanel.hidden = true; overPanel.hidden = true;
+    lantern.position.y = bobBase;
+    resetColumns();
+  }
+  function flap() {
+    if (state === "ready") { startRun(); emitSpark(8, true); return; }
+    if (state === "over") { if (performance.now() - overAt > 550) { state = "ready"; overPanel.hidden = true; startRun(); } return; }
+    vy = LIFT;
+    emitSpark(6, false);
+  }
+  function die(reason) {
+    if (state !== "play") return;
+    state = "over"; overAt = performance.now(); shake = 0.35;
+    emitSpark(30, true);
+    finalScoreEl.textContent = score;
+    var isBest = score > best;
+    if (isBest) {
+      best = score; bestEl.textContent = best;
+      try { localStorage.setItem("lantern-drift-best", String(best)); } catch (e) {}
+    }
+    overNote.textContent = isBest && score > 0 ? "New best run" : reason;
+    overPanel.hidden = false;
+  }
+
+  window.addEventListener("pointerdown", function (e) { if (e.button === 0 || e.pointerType !== "mouse") { e.preventDefault(); flap(); } });
+  window.addEventListener("keydown", function (e) {
+    if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") { e.preventDefault(); if (!e.repeat) flap(); }
+  });
+
+  // ---------- loop ----------
+  var last = performance.now();
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function tick(now) {
+    var dt = Math.min(0.033, (now - last) / 1000); last = now; t += dt;
+
+    var scroll = 0;
+    if (state === "ready") {
+      lantern.position.y = bobBase + Math.sin(t * 2.2) * 0.35;
+      lantern.rotation.z = Math.sin(t * 1.3) * 0.08;
+      scroll = SPEED_START * 0.5;
+      if (Math.random() < 0.3) emitSpark(1, false);
+    } else if (state === "play") {
+      vy = Math.max(MAX_FALL, vy + GRAVITY * dt);
+      lantern.position.y += vy * dt;
+      lantern.rotation.z = THREE.MathUtils.lerp(lantern.rotation.z, THREE.MathUtils.clamp(vy * 0.05, -0.5, 0.35), 0.15);
+      speed = Math.min(SPEED_MAX, SPEED_START + score * 0.04);
+      scroll = speed;
+      if (Math.random() < 0.5) emitSpark(1, false);
+
+      var ly = lantern.position.y, lx = lantern.position.x, hitR = LANTERN_R * 0.92;
+      if (ly - hitR * 1.1 < FLOOR_Y) { lantern.position.y = FLOOR_Y + hitR * 1.1; die("Doused in the river"); }
+      if (ly > CEIL_Y) { lantern.position.y = CEIL_Y; vy = Math.min(vy, 0); }
+
+      for (var i = 0; i < pairs.length; i++) {
+        var p = pairs[i], u = p.userData;
+        p.position.x -= speed * dt;
+        var dx = Math.abs(p.position.x - lx);
+        if (dx < COL_R * 0.95 + hitR) {
+          var inGap = ly - hitR > u.gapY - u.gap / 2 && ly + hitR * 1.1 < u.gapY + u.gap / 2;
+          if (!inGap) { die("Snuffed on the basalt"); break; }
+        }
+        if (!u.scored && p.position.x < lx) { u.scored = true; score++; scoreEl.textContent = score; crystalPulse = 1; }
+      }
+    } else if (state === "over") {
+      if (lantern.position.y > FLOOR_Y + LANTERN_R * 1.2) {
+        vy = Math.max(MAX_FALL, vy + GRAVITY * dt);
+        lantern.position.y = Math.max(FLOOR_Y + LANTERN_R * 1.2, lantern.position.y + vy * dt);
+      }
+      lantern.rotation.z = THREE.MathUtils.lerp(lantern.rotation.z, -0.9, 0.06);
+    }
+
+    // recycle columns
+    var maxX = -Infinity;
+    for (var j = 0; j < pairs.length; j++) maxX = Math.max(maxX, pairs[j].position.x);
+    for (var k = 0; k < pairs.length; k++) {
+      if (pairs[k].position.x < -halfW - 2) { layoutPair(pairs[k], maxX + SPACING, currentGap()); maxX = pairs[k].position.x; }
+    }
+
+    // crystals spin + pulse on score
+    crystalPulse = Math.max(0, crystalPulse - dt * 2);
+    crystalMat.emissiveIntensity = 0.8 + crystalPulse * 1.5;
+    for (var c = 0; c < pairs.length; c++) { pairs[c].userData.cb.rotation.y += dt * 1.5; pairs[c].userData.ct.rotation.y -= dt * 1.5; }
+
+    // parallax ridges
+    for (var r = 0; r < ridges.length; r++) {
+      var rg = ridges[r], span = rg.userData.span;
+      for (var m = 0; m < rg.children.length; m++) {
+        var cone = rg.children[m];
+        cone.position.x -= scroll * rg.userData.k * dt;
+        if (cone.position.x < -span / 2) cone.position.x += span;
+      }
+    }
+
+    // lantern flicker
+    var flick = reduceMotion ? 1 : 0.9 + Math.sin(t * 17) * 0.05 + Math.sin(t * 29) * 0.05;
+    var alive = state === "over" ? Math.max(0.15, 1 - (now - overAt) / 900) : 1;
+    lanternLight.intensity = 2.2 * flick * alive;
+    paperMat.emissiveIntensity = 1.1 * flick * alive;
+    halo.material.opacity = 0.85 * flick * alive;
+
+    // sparks
+    for (var q = 0; q < SPARKS; q++) {
+      if (sparkLife[q] > 0) {
+        sparkLife[q] -= dt;
+        sparkVel[q].y += 1.2 * dt;
+        sparkPos[q * 3] += (sparkVel[q].x - scroll * 0.3) * dt;
+        sparkPos[q * 3 + 1] += sparkVel[q].y * dt;
+        sparkPos[q * 3 + 2] += sparkVel[q].z * dt;
+        if (sparkLife[q] <= 0) sparkPos[q * 3 + 1] = -999;
+      }
+    }
+    sparkGeo.attributes.position.needsUpdate = true;
+
+    // camera
+    shake = Math.max(0, shake - dt);
+    var sx = reduceMotion ? 0 : (Math.random() - 0.5) * shake * 0.6, sy = reduceMotion ? 0 : (Math.random() - 0.5) * shake * 0.6;
+    var follow = THREE.MathUtils.clamp(lantern.position.y * 0.08, -0.4, 0.4);
+    camera.position.set(sx, 0.3 + follow + sy, CAM_Z);
+    camera.lookAt(0, follow * 0.5, 0);
+
+    renderer.render(scene, camera);
+    requestAnimationFrame(tick);
+  }
+  var crystalPulse = 0;
+  requestAnimationFrame(tick);
+})();
+</script>
+
 </body>
 </html>
