@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<style>body{margin:0}</style>
+</head>
+<body>
+<title>The Baker</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Gochi+Hand&display=swap">
+<style>
+  /* Layout: one-screen bakery. Tiled kitchen field on the left, slate recipe board on the right, controls along the bottom. Single deliberate look. */
+  :root {
+    --tile: #d9ece6;
+    --tile-line: #bcd8cf;
+    --counter: #8a5a3b;
+    --counter-top: #b07a52;
+    --slate: #22302b;
+    --slate-edge: #5b3e2b;
+    --chalk: #f3f1e8;
+    --chalk-dim: #a9b8b0;
+    --ink: #2c2420;
+    --berry: #d6456b;
+    --mint: #3fa37d;
+    --butter: #f4c95d;
+    --display: "Fredoka", "Trebuchet MS", system-ui, sans-serif;
+    --hand: "Gochi Hand", "Comic Sans MS", "Marker Felt", cursive;
+    color-scheme: light;
+  }
+  html, body { height: 100%; }
+  [hidden] { display: none !important; }
+  body {
+    background: var(--tile);
+    color: var(--ink);
+    font-family: var(--display);
+    overflow: hidden;
+    user-select: none; -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+  }
+  .app {
+    height: 100%;
+    display: grid;
+    grid-template-rows: 1fr auto;
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  .main { display: grid; grid-template-columns: 1fr clamp(116px, 27vw, 270px); min-height: 0; }
+
+  .field { position: relative; min-width: 0; overflow: hidden; }
+  .field canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .hud {
+    position: absolute; top: 10px; left: max(12px, env(safe-area-inset-left, 0px)); right: 12px;
+    display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+    pointer-events: none; font-weight: 700;
+  }
+  .pill {
+    background: rgba(255,255,255,.82); border: 2px solid var(--counter);
+    border-radius: 999px; padding: 4px 12px; font-size: 16px;
+    font-variant-numeric: tabular-nums;
+  }
+  .lives { letter-spacing: 2px; }
+
+  .board {
+    background: var(--slate);
+    border-left: 8px solid var(--slate-edge);
+    color: var(--chalk);
+    font-family: var(--hand);
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 14px 12px;
+    min-width: 0; overflow: hidden;
+    cursor: pointer;
+    position: relative;
+  }
+  .board h2 { margin: 0; font-weight: 400; font-size: 15px; color: var(--chalk-dim); letter-spacing: .06em; }
+  .dish { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+  .dish .icon { font-size: clamp(30px, 6vw, 46px); line-height: 1; }
+  .dish .name { font-size: clamp(19px, 3.2vw, 28px); line-height: 1.05; text-wrap: balance; min-width: 0; overflow-wrap: anywhere; }
+  .parts li span:last-child { min-width: 0; overflow-wrap: anywhere; }
+  .rule { border: 0; border-top: 2px dashed rgba(243,241,232,.35); margin: 2px 0; }
+  .parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .parts li {
+    display: flex; align-items: center; gap: 8px;
+    font-size: clamp(17px, 2.6vw, 24px);
+    transition: transform .35s ease, opacity .35s ease;
+  }
+  .parts li .e { font-size: 1.25em; width: 1.4em; text-align: center; font-family: system-ui, sans-serif; }
+  .parts li.gone { transform: translateX(40px) scale(.6); opacity: 0; }
+  .board-hint { margin-top: auto; font-size: 14px; color: var(--chalk-dim); line-height: 1.3; }
+  .board.wrong { animation: shake .45s; }
+  .board.wrong::after { content: ""; position: absolute; inset: 0; background: rgba(214,69,107,.35); pointer-events: none; }
+  .board.right::after { content: ""; position: absolute; inset: 0; background: rgba(63,163,125,.28); pointer-events: none; }
+  @keyframes shake { 20%,60% { transform: translateX(-6px); } 40%,80% { transform: translateX(6px); } }
+
+  .controls {
+    background: var(--counter);
+    border-top: 6px solid var(--counter-top);
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    padding-block: 10px calc(10px + env(safe-area-inset-bottom, 0px));
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+  }
+  .controls button {
+    font: 700 17px var(--display);
+    border: 0; border-radius: 14px; padding: 12px 10px;
+    cursor: pointer; color: var(--ink);
+    box-shadow: 0 4px 0 rgba(0,0,0,.25);
+  }
+  .controls button:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0,0,0,.25); }
+  .controls button:focus-visible, .overlay button:focus-visible { outline: 3px solid var(--butter); outline-offset: 2px; }
+  #throwBtn { background: #f1d9cf; }
+  #addBtn { background: var(--butter); }
+  .controls kbd { font: 500 12px var(--display); opacity: .65; margin-left: 6px; }
+  @media (max-width: 520px) { .controls kbd { display: none; } }
+
+  .overlay {
+    position: fixed; inset: 0; display: grid; place-items: center;
+    background: rgba(34,48,43,.72);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    z-index: 5;
+  }
+  .card {
+    background: #fffaf2; border: 4px solid var(--counter); border-radius: 22px;
+    padding: 22px 22px 20px; max-width: 26rem; width: 100%;
+    display: grid; gap: 12px; text-align: center;
+    box-shadow: 0 12px 0 rgba(0,0,0,.18);
+  }
+  .card h1 { margin: 0; font-size: clamp(36px, 9vw, 54px); line-height: 1; color: var(--berry); letter-spacing: -.01em; }
+  .card p { margin: 0; line-height: 1.45; font-size: 16px; }
+  .card ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; text-align: left; font-size: 15px; line-height: 1.35; }
+  .card li { display: grid; grid-template-columns: 1.6em 1fr; gap: 6px; }
+  .card .big { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .card button {
+    font: 700 19px var(--display); border: 0; border-radius: 14px;
+    background: var(--berry); color: #fff; padding: 13px; cursor: pointer;
+    box-shadow: 0 4px 0 #9c2a48;
+  }
+  .card .sub { color: #6b5a50; font-size: 14px; }
+  @media (prefers-reduced-motion: reduce) { .board.wrong { animation: none; } .parts li { transition: none; } }
+</style>
+
+<div class="app">
+  <div class="main">
+    <div class="field" id="field">
+      <canvas id="cv"></canvas>
+      <div class="hud">
+        <span class="pill">Score <span id="score">0</span></span>
+        <span class="pill">Baked <span id="baked">0</span></span>
+        <span class="pill lives" id="lives" aria-label="Lives">❤️❤️❤️</span>
+      </div>
+    </div>
+    <aside class="board" id="board" title="Tap to add what you're holding">
+      <h2>Today's order</h2>
+      <div class="dish"><span class="icon" id="dishIcon">🥞</span><span class="name" id="dishName">Pancakes</span></div>
+      <hr class="rule">
+      <ul class="parts" id="parts"></ul>
+      <div class="board-hint">Only what's chalked here goes in.</div>
+    </aside>
+  </div>
+  <div class="controls">
+    <button id="throwBtn" type="button">🗑️ Throw away<kbd>↓ / S</kbd></button>
+    <button id="addBtn" type="button">Add to order →<kbd>↑ / W</kbd></button>
+  </div>
+</div>
+
+<div class="overlay" id="startOv">
+  <div class="card">
+    <h1>The Baker</h1>
+    <p>Ingredients are falling from the shelves. Catch the ones the order needs.</p>
+    <ul>
+      <li><span>↔️</span><span>Move with ← → (or A / D), or drag across the kitchen.</span></li>
+      <li><span>🧺</span><span>You can hold one ingredient at a time.</span></li>
+      <li><span>✅</span><span>Add it to the order and it's crossed off the board.</span></li>
+      <li><span>🗑️</span><span>Caught the wrong thing? Throw it away. Adding it to the order costs a heart.</span></li>
+    </ul>
+    <button id="startBtn" type="button">Open the bakery</button>
+  </div>
+</div>
+
+<div class="overlay" id="overOv" hidden>
+  <div class="card">
+    <h1>Kitchen closed</h1>
+    <div class="big" id="finalScore">0</div>
+    <p id="finalLine">You baked 0 dishes.</p>
+    <p class="sub" id="bestLine">Best: 0</p>
+    <button id="againBtn" type="button">Bake again</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var ING = {
+    flour: ["🌾", "Flour"], water: ["💧", "Water"], salt: ["🧂", "Salt"], honey: ["🍯", "Honey"],
+    milk: ["🥛", "Milk"], egg: ["🥚", "Egg"], butter: ["🧈", "Butter"], tomato: ["🍅", "Tomato"],
+    cheese: ["🧀", "Cheese"], basil: ["🌿", "Basil"], sugar: ["🍬", "Sugar"], strawberry: ["🍓", "Strawberry"],
+    chocolate: ["🍫", "Chocolate"], lemon: ["🍋", "Lemon"], banana: ["🍌", "Banana"], carrot: ["🥕", "Carrot"],
+    apple: ["🍎", "Apple"],
+    // never in any order
+    fish: ["🐟", "Fish"], onion: ["🧅", "Onion"], chili: ["🌶️", "Chili"], broccoli: ["🥦", "Broccoli"],
+    sock: ["🧦", "Old sock"], mushroom: ["🍄", "Mushroom"], garlic: ["🧄", "Garlic"]
+  };
+  var ALL = Object.keys(ING);
+  var RECIPES = [
+    { name: "Country Loaf", icon: "🍞", parts: ["flour", "water", "salt", "honey"] },
+    { name: "Pancakes", icon: "🥞", parts: ["flour", "milk", "egg", "butter"] },
+    { name: "Pizza Margherita", icon: "🍕", parts: ["flour", "tomato", "cheese", "basil"] },
+    { name: "Strawberry Cake", icon: "🍰", parts: ["flour", "egg", "sugar", "strawberry", "butter"] },
+    { name: "Chocolate Cookies", icon: "🍪", parts: ["flour", "butter", "chocolate", "sugar", "egg"] },
+    { name: "Lemon Tart", icon: "🥧", parts: ["flour", "butter", "lemon", "sugar", "egg"] },
+    { name: "Banana Bread", icon: "🍞", parts: ["banana", "flour", "egg", "honey", "butter"] },
+    { name: "Carrot Cupcakes", icon: "🧁", parts: ["carrot", "flour", "egg", "sugar", "milk"] },
+    { name: "Apple Turnovers", icon: "🥐", parts: ["apple", "flour", "butter", "sugar"] }
+  ];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var field = $("field"), cv = $("cv"), ctx = cv.getContext("2d");
+  var board = $("board"), partsEl = $("parts");
+  var W = 300, H = 400, DPR = 1;
+
+  var best = 0;
+  try { best = parseInt(localStorage.getItem("the-baker-best") || "0", 10) || 0; } catch (e) {}
+
+  // ---------- state ----------
+  var S;
+  function freshState() {
+    return {
+      running: false, score: 0, baked: 0, lives: 3,
+      recipe: null, lastRecipe: -1, remaining: [],
+      items: [], flyers: [], popups: [],
+      held: null,
+      baker: { x: W / 2, vx: 0, face: 1, bob: 0 },
+      targetX: null, keys: { l: false, r: false },
+      spawnT: 0.6, sinceNeeded: 0, pauseT: 0, t: 0
+    };
+  }
+  S = freshState();
+
+  function sizes() {
+    var u = Math.min(W, H);
+    return {
+      item: Math.max(30, Math.min(52, u * 0.11)),
+      bw: Math.max(64, Math.min(110, W * 0.24)),
+      floor: H - Math.max(18, H * 0.05)
+    };
+  }
+
+  function resize() {
+    var r = field.getBoundingClientRect();
+    W = Math.max(120, r.width); H = Math.max(200, r.height);
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    S.baker.x = Math.min(Math.max(S.baker.x, 0), W);
+    if (!S.running) draw();
+  }
+  window.addEventListener("resize", resize);
+
+  // ---------- recipes ----------
+  function newRecipe() {
+    var pool = [];
+    for (var i = 0; i < RECIPES.length; i++) {
+      if (i === S.lastRecipe) continue;
+      if (S.baked < 2 && RECIPES[i].parts.length > 4) continue; // ease in
+      pool.push(i);
+    }
+    var idx = pool[Math.floor(Math.random() * pool.length)];
+    S.lastRecipe = idx;
+    S.recipe = RECIPES[idx];
+    S.remaining = S.recipe.parts.slice();
+    $("dishIcon").textContent = S.recipe.icon;
+    $("dishName").textContent = S.recipe.name;
+    partsEl.innerHTML = "";
+    S.recipe.parts.forEach(function (p) {
+      var li = document.createElement("li");
+      li.dataset.part = p;
+      li.innerHTML = '<span class="e"></span><span></span>';
+      li.children[0].textContent = ING[p][0];
+      li.children[1].textContent = ING[p][1];
+      partsEl.appendChild(li);
+    });
+  }
+
+  // ---------- spawning ----------
+  function spawn() {
+    var sz = sizes();
+    var id;
+    var wantNeeded = S.remaining.length && (Math.random() < 0.42 || S.sinceNeeded >= 3);
+    if (wantNeeded) {
+      id = S.remaining[Math.floor(Math.random() * S.remaining.length)];
+      S.sinceNeeded = 0;
+    } else {
+      var others = ALL.filter(function (k) { return S.remaining.indexOf(k) < 0; });
+      id = others[Math.floor(Math.random() * others.length)];
+      S.sinceNeeded++;
+    }
+    var m = sz.item * 0.6;
+    S.items.push({
+      id: id, x: m + Math.random() * (W - 2 * m), y: -sz.item,
+      vy: fallSpeed() * (0.85 + Math.random() * 0.3),
+      sway: Math.random() * Math.PI * 2, rot: (Math.random() - 0.5) * 0.6
+    });
+  }
+  function fallSpeed() { return (H / 600) * (125 + Math.min(S.baked, 12) * 12); }
+  function spawnGap() { return Math.max(0.5, 1.05 - S.baked * 0.05); }
+
+  // ---------- actions ----------
+  function addHeld() {
+    if (!S.running || !S.held || S.pauseT > 0) return;
+    var id = S.held, sz = sizes();
+    var hand = handPos();
+    S.held = null;
+    var i = S.remaining.indexOf(id);
+    if (i >= 0) {
+      S.remaining.splice(i, 1);
+      S.score += 10;
+      var li = partsEl.querySelector('li[data-part="' + id + '"]:not(.gone)');
+      if (li) li.classList.add("gone");
+      flash("right");
+      S.flyers.push({ id: id, x: hand.x, y: hand.y, tx: W + sz.item, ty: H * 0.35, t: 0, kind: "add" });
+      popup("+10", hand.x, hand.y - 30, "#3fa37d");
+      if (!S.remaining.length) finishDish();
+    } else {
+      S.lives--;
+      flash("wrong");
+      S.flyers.push({ id: id, x: hand.x, y: hand.y, tx: W + sz.item, ty: H * 0.35, t: 0, kind: "bad" });
+      popup(ING[id][1] + " isn't in the " + S.recipe.name + "!", W / 2, H * 0.4, "#d6456b", true);
+      renderLives();
+      if (S.lives <= 0) { setTimeout(gameOver, 650); S.running = false; }
+    }
+    updateHud();
+  }
+  function throwHeld() {
+    if (!S.running || !S.held) return;
+    var hand = handPos(), dir = S.baker.x > W / 2 ? 1 : -1;
+    S.flyers.push({ id: S.held, x: hand.x, y: hand.y, vx: -dir * (260 + Math.random() * 120), vy: -380, rot: 0, t: 0, kind: "throw" });
+    S.held = null;
+  }
+  function finishDish() {
+    S.baked++;
+    S.score += 50;
+    popup(S.recipe.icon + " " + S.recipe.name + " baked! +50", W / 2, H * 0.32, "#8a5a3b", true);
+    S.pauseT = 1.3;
+    S.items.forEach(function (it) { it.fade = 1; });
+    setTimeout(function () { if (S.running || S.lives > 0) newRecipe(); }, 900);
+  }
+  function flash(cls) {
+    board.classList.remove("wrong", "right"); void board.offsetWidth;
+    board.classList.add(cls);
+    setTimeout(function () { board.classList.remove(cls); }, 450);
+  }
+  function popup(text, x, y, color, big) { S.popups.push({ text: text, x: x, y: y, color: color, big: !!big, t: 0 }); }
+  function renderLives() {
+    var s = ""; for (var i = 0; i < 3; i++) s += i < S.lives ? "❤️" : "🤍";
+    $("lives").textContent = s;
+  }
+  function updateHud() { $("score").textContent = S.score; $("baked").textContent = S.baked; }
+
+  function handPos() {
+    var sz = sizes(), b = S.baker;
+    return { x: b.x, y: sz.floor - sz.bw * 1.02 };
+  }
+
+  // ---------- game flow ----------
+  function startGame() {
+    var keepX = S.baker.x;
+    S = freshState();
+    S.baker.x = keepX || W / 2;
+    S.running = true;
+    newRecipe(); renderLives(); updateHud();
+    $("startOv").hidden = true; $("overOv").hidden = true;
+    last = performance.now();
+  }
+  function gameOver() {
+    S.running = false;
+    if (S.score > best) { best = S.score; try { localStorage.setItem("the-baker-best", String(best)); } catch (e) {} }
+    $("finalScore").textContent = S.score;
+    $("finalLine").textContent = "You baked " + S.baked + (S.baked === 1 ? " dish." : " dishes.");
+    $("bestLine").textContent = "Best: " + best;
+    $("overOv").hidden = false;
+    $("againBtn").focus();
+  }
+
+  // ---------- input ----------
+  $("startBtn").addEventListener("click", startGame);
+  $("againBtn").addEventListener("click", startGame);
+  $("addBtn").addEventListener("click", addHeld);
+  $("throwBtn").addEventListener("click", throwHeld);
+  board.addEventListener("click", addHeld);
+
+  window.addEventListener("keydown", function (e) {
+    var k = e.key;
+    if (k === "ArrowLeft" || k === "a" || k === "A") { S.keys.l = true; S.targetX = null; e.preventDefault(); }
+    else if (k === "ArrowRight" || k === "d" || k === "D") { S.keys.r = true; S.targetX = null; e.preventDefault(); }
+    else if (k === "ArrowUp" || k === "w" || k === "W") { e.preventDefault(); if (!e.repeat) addHeld(); }
+    else if (k === "ArrowDown" || k === "s" || k === "S") { e.preventDefault(); if (!e.repeat) throwHeld(); }
+    else if ((k === "Enter" || k === " ") && !S.running) {
+      if (!$("startOv").hidden || !$("overOv").hidden) { e.preventDefault(); startGame(); }
+    }
+  });
+  window.addEventListener("keyup", function (e) {
+    var k = e.key;
+    if (k === "ArrowLeft" || k === "a" || k === "A") S.keys.l = false;
+    if (k === "ArrowRight" || k === "d" || k === "D") S.keys.r = false;
+  });
+  var dragging = false;
+  function pointX(e) { return e.clientX - field.getBoundingClientRect().left; }
+  field.addEventListener("pointerdown", function (e) { dragging = true; S.targetX = pointX(e); try { field.setPointerCapture(e.pointerId); } catch (err) {} });
+  field.addEventListener("pointermove", function (e) { if (dragging || e.pointerType === "mouse") S.targetX = pointX(e); });
+  field.addEventListener("pointerup", function () { dragging = false; });
+  field.addEventListener("pointercancel", function () { dragging = false; });
+  document.addEventListener("visibilitychange", function () { S.keys.l = S.keys.r = false; last = performance.now(); });
+
+  // ---------- update ----------
+  var last = performance.now();
+  function update(dt) {
+    S.t += dt;
+    var sz = sizes(), b = S.baker;
+
+    // movement
+    var maxV = Math.max(320, W * 0.95);
+    if (S.keys.l || S.keys.r) {
+      b.vx = (S.keys.r ? 1 : 0) - (S.keys.l ? 1 : 0);
+      b.x += b.vx * maxV * dt;
+    } else if (S.targetX != null) {
+      var d = S.targetX - b.x;
+      var step = Math.sign(d) * Math.min(Math.abs(d), maxV * 1.3 * dt);
+      b.x += step; b.vx = Math.abs(d) > 2 ? Math.sign(d) : 0;
+    } else b.vx = 0;
+    if (b.vx) b.face = b.vx;
+    b.x = Math.max(sz.bw / 2, Math.min(W - sz.bw / 2, b.x));
+    b.bob += dt * (b.vx ? 14 : 3);
+
+    if (!S.running) return;
+
+    if (S.pauseT > 0) S.pauseT -= dt;
+    else {
+      S.spawnT -= dt;
+      if (S.spawnT <= 0) { spawn(); S.spawnT = spawnGap(); }
+    }
+
+    // falling items
+    var hand = handPos();
+    for (var i = S.items.length - 1; i >= 0; i--) {
+      var it = S.items[i];
+      if (it.fade != null) { it.fade -= dt * 3; if (it.fade <= 0) { S.items.splice(i, 1); } continue; }
+      it.y += it.vy * dt;
+      it.sway += dt * 2;
+      var ix = it.x + Math.sin(it.sway) * 6;
+      if (!S.held && Math.abs(ix - b.x) < sz.bw * 0.5 && it.y > hand.y - sz.item * 0.5 && it.y < hand.y + sz.item * 0.4) {
+        S.held = it.id; S.items.splice(i, 1); continue;
+      }
+      if (it.y > sz.floor + sz.item) S.items.splice(i, 1);
+    }
+  }
+
+  function updateFx(dt) {
+    for (var i = S.flyers.length - 1; i >= 0; i--) {
+      var f = S.flyers[i]; f.t += dt;
+      if (f.kind === "throw") {
+        f.vy += 1100 * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.rot += dt * 9;
+        if (f.y > H + 80 || f.x < -80 || f.x > W + 80) S.flyers.splice(i, 1);
+      } else if (f.t > 0.45) S.flyers.splice(i, 1);
+    }
+    for (var j = S.popups.length - 1; j >= 0; j--) { S.popups[j].t += dt; if (S.popups[j].t > 1.4) S.popups.splice(j, 1); }
+  }
+
+  // ---------- draw ----------
+  function drawWall() {
+    var sz = sizes();
+    ctx.fillStyle = "#d9ece6"; ctx.fillRect(0, 0, W, H);
+    // subway tiles
+    var tw = 46, th = 22;
+    ctx.strokeStyle = "#bcd8cf"; ctx.lineWidth = 1.5;
+    for (var y = 0, row = 0; y < sz.floor; y += th, row++) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      for (var x = (row % 2) * (tw / 2); x < W; x += tw) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + th); ctx.stroke(); }
+    }
+    // shelf at top
+    ctx.fillStyle = "#b07a52"; ctx.fillRect(0, 0, W, 12);
+    ctx.fillStyle = "rgba(0,0,0,.12)"; ctx.fillRect(0, 12, W, 4);
+    // floor
+    ctx.fillStyle = "#c69a6d"; ctx.fillRect(0, sz.floor, W, H - sz.floor);
+    ctx.fillStyle = "#a97c52";
+    for (var fx = 0; fx < W; fx += 60) ctx.fillRect(fx, sz.floor, 2, H - sz.floor);
+    ctx.fillStyle = "rgba(0,0,0,.1)"; ctx.fillRect(0, sz.floor, W, 3);
+  }
+
+  function emoji(id, x, y, size, rot, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha == null ? 1 : alpha;
+    ctx.translate(x, y); if (rot) ctx.rotate(rot);
+    ctx.font = Math.round(size) + "px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', 'Twemoji Mozilla', sans-serif";
+    ctx.fillStyle = "#2c2420";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(ING[id][0], 0, 0);
+    ctx.restore();
+  }
+
+  function rr(x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+
+  function drawBaker() {
+    var sz = sizes(), b = S.baker, w = sz.bw, x = b.x, fl = sz.floor;
+    var bob = Math.abs(Math.sin(b.bob)) * (b.vx ? 3 : 1.2);
+    var bodyH = w * 0.62, headR = w * 0.2;
+    var bodyY = fl - bodyH - w * 0.12 - bob;
+    // shadow
+    ctx.fillStyle = "rgba(0,0,0,.15)"; ctx.beginPath(); ctx.ellipse(x, fl + 2, w * 0.42, 6, 0, 0, Math.PI * 2); ctx.fill();
+    // legs
+    ctx.fillStyle = "#3a3a4a";
+    var step = b.vx ? Math.sin(b.bob) * w * 0.06 : 0;
+    ctx.fillRect(x - w * 0.18 + step, fl - w * 0.16, w * 0.13, w * 0.16);
+    ctx.fillRect(x + w * 0.05 - step, fl - w * 0.16, w * 0.13, w * 0.16);
+    // body (chef jacket)
+    ctx.fillStyle = "#ffffff"; ctx.strokeStyle = "#2c2420"; ctx.lineWidth = 2.5;
+    rr(x - w * 0.3, bodyY, w * 0.6, bodyH, w * 0.12); ctx.fill(); ctx.stroke();
+    // apron
+    ctx.fillStyle = "#d6456b"; rr(x - w * 0.2, bodyY + bodyH * 0.38, w * 0.4, bodyH * 0.6, 6); ctx.fill();
+    ctx.fillStyle = "#2c2420";
+    ctx.beginPath(); ctx.arc(x, bodyY + bodyH * 0.16, 2.5, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, bodyY + bodyH * 0.3, 2.5, 0, 7); ctx.fill();
+    // head
+    var hy = bodyY - headR * 0.7;
+    ctx.fillStyle = "#f2c9a0"; ctx.beginPath(); ctx.arc(x, hy, headR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // face
+    var fo = b.face * headR * 0.2;
+    ctx.fillStyle = "#2c2420";
+    ctx.beginPath(); ctx.arc(x - headR * 0.35 + fo, hy - headR * 0.1, 2.4, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + headR * 0.35 + fo, hy - headR * 0.1, 2.4, 0, 7); ctx.fill();
+    // moustache
+    ctx.beginPath(); ctx.ellipse(x - headR * 0.22 + fo, hy + headR * 0.35, headR * 0.28, headR * 0.12, -0.3, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x + headR * 0.22 + fo, hy + headR * 0.35, headR * 0.28, headR * 0.12, 0.3, 0, 7); ctx.fill();
+    // hat
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(x - headR * 0.85, hy - headR * 1.15, headR * 1.7, headR * 0.45);
+    ctx.strokeRect(x - headR * 0.85, hy - headR * 1.15, headR * 1.7, headR * 0.45);
+    ctx.beginPath();
+    ctx.arc(x - headR * 0.5, hy - headR * 1.45, headR * 0.5, 0, 7);
+    ctx.arc(x + headR * 0.5, hy - headR * 1.45, headR * 0.5, 0, 7);
+    ctx.arc(x, hy - headR * 1.8, headR * 0.6, 0, 7);
+    ctx.fill();
+    // arms raised holding the tray above the head
+    var hand = handPos(), trayY = hand.y + sz.item * 0.45;
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = w * 0.1; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(x - w * 0.26, bodyY + w * 0.08); ctx.lineTo(x - w * 0.36, trayY + 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + w * 0.26, bodyY + w * 0.08); ctx.lineTo(x + w * 0.36, trayY + 4); ctx.stroke();
+    ctx.strokeStyle = "#2c2420"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x - w * 0.31, bodyY + w * 0.08); ctx.lineTo(x - w * 0.41, trayY + 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + w * 0.31, bodyY + w * 0.08); ctx.lineTo(x + w * 0.41, trayY + 4); ctx.stroke();
+    // tray
+    ctx.fillStyle = "#b07a52"; ctx.strokeStyle = "#5b3e2b"; ctx.lineWidth = 2;
+    rr(x - w * 0.5, trayY, w, 9, 4); ctx.fill(); ctx.stroke();
+    // held item
+    if (S.held) emoji(S.held, hand.x, hand.y, sz.item, 0, 1);
+  }
+
+  function draw() {
+    var sz = sizes();
+    drawWall();
+    for (var i = 0; i < S.items.length; i++) {
+      var it = S.items[i];
+      emoji(it.id, it.x + Math.sin(it.sway) * 6, it.y, sz.item, it.rot + Math.sin(it.sway) * 0.15, it.fade == null ? 1 : Math.max(0, it.fade));
+    }
+    drawBaker();
+    for (var j = 0; j < S.flyers.length; j++) {
+      var f = S.flyers[j];
+      if (f.kind === "throw") emoji(f.id, f.x, f.y, sz.item, f.rot, 1);
+      else {
+        var p = Math.min(1, f.t / 0.45), e = p * p;
+        var fx = f.x + (f.tx - f.x) * e, fy = f.y + (f.ty - f.y) * p - Math.sin(p * Math.PI) * 60;
+        emoji(f.id, fx, fy, sz.item * (1 - p * 0.4), 0, 1);
+        if (f.kind === "bad") { ctx.fillStyle = "rgba(214,69,107," + (0.4 * (1 - p)) + ")"; ctx.beginPath(); ctx.arc(fx, fy, sz.item * 0.7, 0, 7); ctx.fill(); }
+      }
+    }
+    // hint above baker when holding
+    if (S.held && S.running) {
+      var h = handPos();
+      ctx.font = "600 13px Fredoka, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+      ctx.fillStyle = "rgba(44,36,32,.75)";
+      ctx.fillText(ING[S.held][1], h.x, h.y - sz.item * 0.55);
+    }
+    for (var k = 0; k < S.popups.length; k++) {
+      var pp = S.popups[k], a = 1 - pp.t / 1.4;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, a);
+      ctx.font = (pp.big ? "700 " + Math.max(16, Math.min(24, W * 0.05)) + "px" : "700 18px") + " Fredoka, system-ui, sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      var ty = pp.y - pp.t * 30;
+      if (pp.big) {
+        var tw = Math.min(W - 16, ctx.measureText(pp.text).width + 28);
+        ctx.fillStyle = "#fffaf2"; rr(W / 2 - tw / 2, ty - 20, tw, 40, 14); ctx.fill();
+        ctx.strokeStyle = pp.color; ctx.lineWidth = 3; ctx.stroke();
+      }
+      ctx.fillStyle = pp.color;
+      ctx.fillText(pp.text, pp.big ? W / 2 : pp.x, ty, W - 30);
+      ctx.restore();
+    }
+  }
+
+  function loop(now) {
+    var dt = Math.min(0.033, (now - last) / 1000); last = now;
+    update(dt); updateFx(dt); draw();
+    requestAnimationFrame(loop);
+  }
+
+  // preview state behind the start card: an order on the board and a few items mid-fall
+  resize();
+  newRecipe();
+  S.held = "flour";
+  ["milk", "fish", "egg"].forEach(function (id, n) {
+    S.items.push({ id: id, x: W * (0.2 + n * 0.3), y: H * (0.18 + n * 0.12), vy: 0, sway: n, rot: 0 });
+  });
+  renderLives(); updateHud();
+  requestAnimationFrame(loop);
+  $("startBtn").focus();
+})();
+</script>
+
+</body>
+</html>
