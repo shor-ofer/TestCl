@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Counter</title>
+<style>
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: system-ui, sans-serif;
+    background: #f4f5f7;
+    color: #1f2328;
+  }
+  .card {
+    background: #fff;
+    padding: 2.5rem 3rem;
+    border-radius: 16px;
+    box-shadow: 0 4px 20px rgba(0,0,0,.08);
+    text-align: center;
+  }
+  #count {
+    font-size: 4rem;
+    font-weight: 700;
+    margin: .5rem 0 1.5rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .buttons { display: flex; gap: .75rem; justify-content: center; }
+  button {
+    font-size: 1.1rem;
+    padding: .7rem 1.4rem;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    background: #2563eb;
+    color: #fff;
+  }
+  button:hover { background: #1d4ed8; }
+  button.secondary { background: #e5e7eb; color: #1f2328; }
+  button.secondary:hover { background: #d1d5db; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Counter</h1>
+    <div id="count">0</div>
+    <div class="buttons">
+      <button class="secondary" id="dec">−</button>
+      <button id="inc">+ Click me</button>
+      <button class="secondary" id="reset">Reset</button>
+    </div>
+  </div>
+<script>
+  let count = 0;
+  const display = document.getElementById('count');
+  const render = () => display.textContent = count;
+  document.getElementById('inc').onclick = () => { count++; render(); };
+  document.getElementById('dec').onclick = () => { count--; render(); };
+  document.getElementById('reset').onclick = () => { count = 0; render(); };
+</script>
+</body>
+</html>
