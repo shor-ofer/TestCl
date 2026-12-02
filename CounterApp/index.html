@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Counter App</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#4f46e5">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  body { margin:0; min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center;
+         font-family:system-ui,sans-serif; background:#4f46e5; color:#fff; text-align:center; padding:20px; box-sizing:border-box; }
+  img { width:120px; border-radius:24px; box-shadow:0 8px 24px rgba(0,0,0,.3); }
+  h1 { margin:24px 0 8px; }
+  p { opacity:.85; max-width:320px; }
+  button, a.btn { margin-top:20px; font-size:1.2rem; padding:14px 36px; border:none; border-radius:999px;
+           background:#fff; color:#4f46e5; font-weight:bold; cursor:pointer; text-decoration:none; }
+  button:disabled { opacity:.5; }
+  #hint { font-size:.9rem; margin-top:16px; }
+</style>
+</head>
+<body>
+  <img src="icons/icon-512.png" alt="Counter icon">
+  <h1>Counter App</h1>
+  <p>Install the app on your Android home screen.</p>
+  <button id="install" hidden>Install</button>
+  <a class="btn" href="app.html">Open in browser</a>
+  <p id="hint"></p>
+
+<script>
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+  const btn = document.getElementById('install');
+  const hint = document.getElementById('hint');
+  let deferred = null;
+
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferred = e;
+    btn.hidden = false;
+    hint.textContent = '';
+  });
+
+  btn.addEventListener('click', async () => {
+    if (!deferred) return;
+    deferred.prompt();
+    const { outcome } = await deferred.userChoice;
+    deferred = null;
+    btn.hidden = true;
+    hint.textContent = outcome === 'accepted' ? 'Installed! Open "Counter" from your home screen.' : 'Install cancelled.';
+  });
+
+  window.addEventListener('appinstalled', () => {
+    btn.hidden = true;
+    hint.textContent = 'Installed! Open "Counter" from your home screen.';
+  });
+
+  if (matchMedia('(display-mode: standalone)').matches) {
+    location.replace('app.html');
+  } else {
+    setTimeout(() => {
+      if (!deferred) hint.textContent = 'If no Install button appears, open this page in Chrome and use menu ⋮ → "Add to Home screen" / "Install app".';
+    }, 3000);
+  }
+</script>
+</body>
+</html>

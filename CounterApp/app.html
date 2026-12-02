@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Counter</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#4f46e5">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  body { margin:0; height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:28px;
+         font-family:system-ui,sans-serif; background:#eef2ff; color:#1e1b4b; user-select:none; }
+  #count { font-size:6rem; font-weight:bold; }
+  button { font-size:1.4rem; padding:18px 48px; border:none; border-radius:999px; font-weight:bold; cursor:pointer; min-width:200px; }
+  #inc { background:#4f46e5; color:#fff; box-shadow:0 6px 16px rgba(79,70,229,.4); }
+  #inc:active { transform:scale(.96); }
+  #exit { background:#ef4444; color:#fff; }
+  #msg { min-height:1.2em; font-size:.9rem; color:#64748b; }
+</style>
+</head>
+<body>
+  <div id="count">0</div>
+  <button id="inc">Count +1</button>
+  <button id="exit">Exit</button>
+  <div id="msg"></div>
+
+<script>
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+  const countEl = document.getElementById('count');
+  let count = Number(localStorage.getItem('count') || 0);
+  countEl.textContent = count;
+
+  document.getElementById('inc').addEventListener('click', () => {
+    count++;
+    countEl.textContent = count;
+    localStorage.setItem('count', count);
+    if (navigator.vibrate) navigator.vibrate(20);
+  });
+
+  document.getElementById('exit').addEventListener('click', () => {
+    window.close();
+    // If the browser refuses to close the window (e.g. a normal browser tab), tell the user.
+    setTimeout(() => {
+      document.getElementById('msg').textContent = 'Close this tab or use your phone\'s Back/Home button to exit.';
+    }, 300);
+  });
+</script>
+</body>
+</html>
